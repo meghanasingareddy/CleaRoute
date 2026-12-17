@@ -1,26 +1,21 @@
+"""Download the stock yolov8n.pt backup into models/.
+
+Only used when no custom model (models/best.pt / models/CleaRoute.pt)
+exists. Never overwrites an existing custom model — note yolov8n only
+knows COCO classes (cars, people, ...), not potholes, so place your
+trained best.pt in models/ for real road-defect detection.
+"""
 import os
-import shutil
-from ultralytics import YOLO
 
-# Define the model directory and the model path
-model_dir = "models"
-model_path = os.path.join(model_dir, "CleaRoute.pt")
-downloaded_model_path = "yolov8n.pt"
+from model_utils import MODELS_DIR, resolve_model_path
 
-# Create the model directory if it doesn't exist
-if not os.path.exists(model_dir):
-    os.makedirs(model_dir)
-
-# Download the yolov8n.pt model to the current directory
-if not os.path.exists(downloaded_model_path):
-    YOLO(downloaded_model_path)
-
-# Move the downloaded model to the desired path
-if os.path.exists(downloaded_model_path):
-    shutil.move(downloaded_model_path, model_path)
-    print(f"Model downloaded and saved to {model_path}")
+resolved = resolve_model_path()
+if os.path.isfile(resolved):
+    print(f"A model already exists at {resolved} — nothing to download.")
 else:
-    # if the model already exists at the destination, we don't need to do anything
-    if not os.path.exists(model_path):
-        print(f"Error: {downloaded_model_path} not found.")
+    from ultralytics import YOLO
 
+    os.makedirs(MODELS_DIR, exist_ok=True)
+    backup_path = os.path.join(MODELS_DIR, "yolov8n.pt")
+    YOLO(backup_path)  # ultralytics downloads the weights to this path
+    print(f"Backup model downloaded and saved to {backup_path}")

@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+ultralytics
+streamlit
+fpdf
+python-multipart
+requests
+pillow
+pandas
+numpy
+opencv-python
+watchdog
