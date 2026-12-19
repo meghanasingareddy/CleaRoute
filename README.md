@@ -102,3 +102,27 @@ All entry points resolve the model in this order (`model_utils.py`):
 3. `best.pt` (repo root)
 4. `models/CleaRoute.pt` — fallback model
 5. `models/yolov8n.pt` — stock COCO backup (auto-downloaded if nothing else exists)
+
+## Live Deployment (Vercel)
+
+Deployed on Vercel using the **Container Runtime** (`Dockerfile`, `deploy/nginx.conf`, `deploy/start.sh`). A single nginx instance on port `80` serves:
+
+- **Dashboard (Streamlit):** https://clearoute.vercel.app/
+- **API (FastAPI):** https://clearoute.vercel.app/api/
+  - Health / model info: `GET /api/` and `GET /api/health`
+  - Analyze image: `POST /api/analyze` (multipart `file`, `source_name`, `conf`, `frame_index`)
+  - History / sources: `GET /api/history`, `GET /api/sources`, `DELETE /api/clear_history`
+  - Swagger docs: https://clearoute.vercel.app/api/docs
+
+The container runs `uvicorn main:app` on `127.0.0.1:8000` and `streamlit run dashboard.py` on `127.0.0.1:8501`, with nginx routing `/api/` to FastAPI and `/` to Streamlit. On Vercel, SQLite history is stored at `/tmp/clearoute_local.db`, so it is ephemeral per container instance.
+
+> **Vercel Hobby limits:** request bodies up to 4.5 MB, WebSocket connections capped at 5 minutes (long Streamlit sessions reconnect), and the container scales to zero after about 5 minutes of inactivity.
+
+## Author
+
+**S Meghana Reddy** — B.Tech CSE (AIML), 2024–2028
+
+Learning Java, Python, and Web Development. Interested in AI/ML and building practical, real-world projects.
+
+- GitHub: [@meghanasingareddy](https://github.com/meghanasingareddy)
+- Portfolio: [meghanasingareddy-portfolio.vercel.app](https://meghanasingareddy-portfolio.vercel.app/)

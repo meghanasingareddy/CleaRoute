@@ -18,4 +18,5 @@ output/*
 .agents/
 .claude/
 .vercel/
+.env
 .env.local
