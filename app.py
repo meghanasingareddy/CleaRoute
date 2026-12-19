@@ -1,15 +1,13 @@
-"""Standalone single-user Streamlit app (no FastAPI backend required).
+"""Standalone CleaRoute Streamlit app (no FastAPI backend required).
 
-Supports image inspection, video surveillance, and sample/demo media directly
-using the local YOLO model.
-
-For the full client-server system (FastAPI + Streamlit), run:
-    uvicorn main:app --reload
-    streamlit run dashboard.py
+Run with:
+    streamlit run app.py
 """
+import hashlib
 import os
 import tempfile
 import time
+from collections import Counter
 
 import cv2
 import pandas as pd
@@ -18,6 +16,9 @@ from PIL import Image
 
 from core import (
     BrowserVideoWriter,
+    compute_road_health,
+    draw_annotations,
+    get_class_color_hex,
     get_demo_preview_video_path,
     get_demo_video_path,
     get_model_info,
@@ -38,37 +39,48 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-      .cr-hero {
-        background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #0c4a6e 100%);
-        border: 1px solid rgba(56, 189, 248, 0.25);
+      @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+      html, body, [class*="css"] {
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      }
+      .block-container { padding-top: 1.15rem; max-width: 1320px; }
+      .cr-topbar {
+        display: flex; justify-content: space-between; align-items: center;
+        flex-wrap: wrap; gap: 0.75rem; padding: 1rem 1.3rem; margin-bottom: 1rem;
         border-radius: 16px;
-        padding: 1.35rem 1.75rem;
-        margin-bottom: 1.25rem;
-        color: #f8fafc;
+        background: linear-gradient(125deg, #0b1220 0%, #131c31 60%, #0c2f4a 100%);
+        border: 1px solid rgba(148, 163, 184, 0.16);
       }
-      .cr-hero h1 { margin: 0; font-size: 1.85rem; font-weight: 800; color: #f8fafc; }
-      .cr-hero p { margin: 0.35rem 0 0 0; color: #cbd5e1; font-size: 0.96rem; }
-      .cr-pill {
-        display: inline-block; padding: 0.22rem 0.65rem; border-radius: 999px;
-        font-size: 0.78rem; font-weight: 600; margin-right: 0.45rem; margin-top: 0.6rem;
-        background: rgba(56, 189, 248, 0.16); color: #7dd3fc;
-        border: 1px solid rgba(56, 189, 248, 0.3);
+      .cr-title { font-size: 1.35rem; font-weight: 800; color: #f8fafc; }
+      .cr-sub { font-size: 0.82rem; color: #94a3b8; }
+      .cr-badge {
+        display: inline-flex; align-items: center; gap: 0.35rem;
+        padding: 0.28rem 0.68rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600;
+        background: rgba(15, 23, 42, 0.65); border: 1px solid rgba(148, 163, 184, 0.2);
+        color: #e2e8f0; margin-left: 0.35rem;
       }
-      .cr-badge-bad {
-        background: rgba(239, 68, 68, 0.14); color: #f87171;
-        border: 1px solid rgba(239, 68, 68, 0.35);
-        padding: 0.55rem 0.9rem; border-radius: 10px; font-weight: 700;
+      .cr-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+      .cr-health {
+        border-radius: 14px; padding: 0.9rem 1.1rem;
+        background: rgba(17, 24, 39, 0.65); border: 1px solid rgba(148, 163, 184, 0.18);
       }
-      .cr-badge-good {
-        background: rgba(34, 197, 94, 0.14); color: #4ade80;
-        border: 1px solid rgba(34, 197, 94, 0.35);
-        padding: 0.55rem 0.9rem; border-radius: 10px; font-weight: 700;
+      .cr-health-track {
+        width: 100%; height: 8px; border-radius: 999px;
+        background: rgba(148, 163, 184, 0.18); overflow: hidden; margin-top: 0.45rem;
       }
-      .stMetric {
-        background: rgba(30, 41, 59, 0.55);
-        border: 1px solid rgba(148, 163, 184, 0.18);
-        padding: 0.75rem 0.95rem;
-        border-radius: 12px;
+      .cr-health-fill { height: 100%; border-radius: 999px; }
+      .cr-chip {
+        display: inline-flex; align-items: center; gap: 0.35rem;
+        padding: 0.24rem 0.62rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600;
+        background: rgba(15, 23, 42, 0.65); border: 1px solid rgba(148, 163, 184, 0.2);
+        color: #f1f5f9; margin-right: 0.4rem; margin-bottom: 0.35rem;
+      }
+      div[data-testid="stMetric"] {
+        background: rgba(17, 24, 39, 0.55); border: 1px solid rgba(148, 163, 184, 0.14);
+        border-radius: 12px; padding: 0.7rem 0.9rem;
+      }
+      div[data-testid="stImage"] img {
+        border-radius: 12px; border: 1px solid rgba(148, 163, 184, 0.15);
       }
     </style>
     """,
@@ -91,140 +103,201 @@ except Exception as exc:
     )
     st.stop()
 
-classes_str = ", ".join(list(model_info["classes"].values())[:6]) or "Unknown"
-if model_info["num_classes"] > 6:
-    classes_str += f" (+{model_info['num_classes'] - 6} more)"
-
 st.markdown(
     f"""
-    <div class="cr-hero">
-      <h1>CleaRoute — Road Defect Detection</h1>
-      <p>Standalone local mode · Analyze road images and videos directly with YOLOv8.</p>
-      <span class="cr-pill">Model: {model_info['model_name']}</span>
-      <span class="cr-pill">Classes: {classes_str}</span>
-      <span class="cr-pill">{'Custom Road Model' if model_info['is_custom_model'] else 'COCO Fallback'}</span>
+    <div class="cr-topbar">
+      <div>
+        <div class="cr-title">🚧 CleaRoute Standalone</div>
+        <div class="cr-sub">Direct local YOLOv8 road defect detection · No backend needed</div>
+      </div>
+      <div>
+        <span class="cr-badge"><span class="cr-dot" style="background:#ef4444;"></span>Pothole</span>
+        <span class="cr-badge"><span class="cr-dot" style="background:#f59e0b;"></span>Drain Hole</span>
+        <span class="cr-badge"><span class="cr-dot" style="background:#0ea5e9;"></span>Sewer Cover</span>
+        <span class="cr-badge"><span class="cr-dot" style="background:#22c55e;"></span>{model_info['model_name']}</span>
+      </div>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
 with st.sidebar:
-    st.markdown("### Detection Settings")
-    confidence = st.slider("Confidence threshold", 0.05, 0.90, 0.25, 0.05)
-    frame_stride = st.slider("Video frame skip", 1, 15, 5, 1)
+    st.markdown("### Settings")
+    confidence = st.slider("Detection Confidence", 0.05, 0.90, 0.25, 0.05)
+    with st.expander("Annotation Style", expanded=False):
+        show_labels = st.toggle("Show class labels", value=True)
+        show_conf = st.toggle("Show confidence %", value=True)
+        fill_alpha = st.slider("Box fill tint", 0.0, 0.35, 0.14, 0.02)
+    with st.expander("Video Options", expanded=False):
+        frame_stride = st.slider("Frame skip (stride)", 1, 15, 5, 1)
     st.divider()
-    st.caption(f"**Model Path:** `{model_path}`")
+    st.caption(f"Model: `{model_path}`")
     if not model_info["is_custom_model"]:
-        st.warning(
-            "Using a non-custom model (COCO classes). Place `best.pt` in `models/` "
-            "for pothole/drain/sewer detection."
-        )
+        st.warning("Using COCO fallback model. Add `models/best.pt` for road defects.")
 
-tab_img, tab_vid = st.tabs(["Image Inspection", "Video / Demo Inspection"])
+mode = st.segmented_control(
+    "Mode",
+    ["Inspect Image", "Video / Demo"],
+    default="Inspect Image",
+    label_visibility="collapsed",
+) or "Inspect Image"
 
-with tab_img:
+if mode == "Inspect Image":
     samples = get_sample_images()
-    sample_cols = st.columns([3, 1]) if samples else [st.container()]
-    with sample_cols[0]:
+    up_col, smp_col = st.columns([2.1, 1.3])
+    with up_col:
         uploaded_file = st.file_uploader(
-            "Upload a road image",
-            type=["jpg", "png", "jpeg", "webp"],
-            key="standalone_img_upload",
+            "Upload a road image", type=["jpg", "png", "jpeg", "webp"]
         )
-    selected_sample_path = None
-    if samples:
-        with sample_cols[1]:
-            st.markdown("<div style='height: 1.6rem'></div>", unsafe_allow_html=True)
-            if st.button("Load Sample Image", width="stretch"):
-                st.session_state["standalone_sample_idx"] = (
-                    st.session_state.get("standalone_sample_idx", -1) + 1
-                ) % len(samples)
-                st.session_state["standalone_use_sample"] = True
-            if st.session_state.get("standalone_use_sample"):
-                idx = st.session_state.get("standalone_sample_idx", 0) % len(samples)
-                selected_sample_path = samples[idx][1]
-                st.caption(samples[idx][0])
+    selected_path = None
+    with smp_col:
+        if samples:
+            st.markdown("<div style='font-size:0.82rem;font-weight:600;color:#cbd5e1;margin-bottom:0.35rem;'>Demo Samples</div>", unsafe_allow_html=True)
+            short_labels = [s[0].replace("Demo: ", "").replace("Sample: ", "") for s in samples]
+            pick = st.pills(
+                "Samples",
+                short_labels,
+                selection_mode="single",
+                label_visibility="collapsed",
+            )
+            if pick:
+                selected_path = samples[short_labels.index(pick)][1]
 
     img = None
-    img_name = "image.png"
+    img_name = None
     if uploaded_file is not None:
-        st.session_state["standalone_use_sample"] = False
         img = Image.open(uploaded_file).convert("RGB")
         img_name = uploaded_file.name
-    elif selected_sample_path and os.path.isfile(selected_sample_path):
-        img = Image.open(selected_sample_path).convert("RGB")
-        img_name = os.path.basename(selected_sample_path)
+    elif selected_path and os.path.isfile(selected_path):
+        img = Image.open(selected_path).convert("RGB")
+        img_name = os.path.basename(selected_path)
 
-    if img is not None:
-        with st.spinner("Running road defect detection..."):
-            det = run_detection(model, img, conf=confidence)
+    if img is not None and img_name:
+        ck = hashlib.md5(img.tobytes()[:4096] + f"{img.size}|{confidence:.2f}".encode()).hexdigest()
+        cache = st.session_state.setdefault("standalone_cache", {})
+        if ck not in cache:
+            with st.spinner("Detecting road defects..."):
+                cache[ck] = run_detection(model, img, conf=confidence, max_width=1280)
+        det = cache[ck]
 
-        k1, k2, k3, k4 = st.columns(4)
-        k1.metric("Defects Found", det["potholes_found"])
-        k2.metric("Road Condition", det["road_quality"])
-        k3.metric(
-            "Avg Confidence",
-            f"{det['avg_confidence'] * 100:.1f}%" if det["detections"] else "—",
-        )
-        k4.metric("Inference Time", f"{det['inference_ms']:.0f} ms")
+        all_dets = det["detections"]
+        classes = sorted({d["label"] for d in all_dets})
 
-        col1, col2 = st.columns(2)
-        with col1:
-            st.image(img, caption=f"Original — {img_name}", width="stretch")
-        with col2:
-            st.image(
-                det["annotated_image"],
-                caption="Detected Defects",
-                width="stretch",
+        t1, t2, t3 = st.columns([1.4, 1.8, 1.2])
+        with t1:
+            view = st.segmented_control(
+                "View",
+                ["Side by Side", "Annotated", "Original"],
+                default="Side by Side",
+                label_visibility="collapsed",
+            ) or "Side by Side"
+        with t2:
+            enabled = (
+                st.pills("Classes", classes, default=classes, selection_mode="multi", label_visibility="collapsed")
+                if classes
+                else []
             )
+            if enabled is None:
+                enabled = classes
+        with t3:
+            min_disp = st.slider("Min Conf", 0.05, 0.95, 0.05, 0.05, label_visibility="collapsed")
 
-        if det["potholes_found"] > 0:
+        ann_pil, _rgb, filtered = draw_annotations(
+            img,
+            all_dets,
+            enabled_classes=enabled if classes else [],
+            min_conf=min_disp,
+            show_labels=show_labels,
+            show_conf=show_conf,
+            fill_alpha=fill_alpha,
+        )
+        health = compute_road_health(filtered, img.width, img.height)
+        counts = dict(Counter(d["label"] for d in filtered))
+
+        hc, mc = st.columns([1.4, 2.6])
+        with hc:
             st.markdown(
-                f"<div class='cr-badge-bad'>{det['potholes_found']} defect(s) detected — Bad Road Condition</div>",
+                f"""
+                <div class="cr-health">
+                  <div style="display:flex;justify-content:space-between;align-items:baseline;">
+                    <span style="font-size:0.78rem;color:#94a3b8;font-weight:600;text-transform:uppercase;">Road Health · Grade {health['grade']}</span>
+                    <span style="font-size:1.65rem;font-weight:800;color:{health['color']};">{health['health_score']}<span style="font-size:0.9rem;color:#64748b;">/100</span></span>
+                  </div>
+                  <div class="cr-health-track"><div class="cr-health-fill" style="width:{max(2, health['health_score'])}%;background:{health['color']};"></div></div>
+                </div>
+                """,
                 unsafe_allow_html=True,
             )
+        with mc:
+            k1, k2, k3, k4 = st.columns(4)
+            k1.metric("Defects", len(filtered))
+            k2.metric("Condition", "Bad" if filtered else "Clear")
+            k3.metric("Avg Conf", f"{sum(d['confidence'] for d in filtered)/len(filtered)*100:.0f}%" if filtered else "—")
+            k4.metric("Latency", f"{det['inference_ms']:.0f} ms")
+
+        if counts:
+            st.markdown(
+                "".join(
+                    f"<span class='cr-chip'><span class='cr-dot' style='background:{get_class_color_hex(k)}'></span>{k} <b>{v}</b></span>"
+                    for k, v in counts.items()
+                ),
+                unsafe_allow_html=True,
+            )
+
+        if view == "Side by Side":
+            c1, c2 = st.columns(2)
+            c1.image(img, caption=f"Original · {img_name}", width="stretch")
+            c2.image(ann_pil, caption=f"Annotated · {len(filtered)} shown", width="stretch")
+        elif view == "Annotated":
+            st.image(ann_pil, caption=f"Annotated · {img_name}", width="stretch")
+        else:
+            st.image(img, caption=f"Original · {img_name}", width="stretch")
+
+        st.download_button(
+            "Download Annotated PNG",
+            data=pil_to_png_bytes(ann_pil),
+            file_name=f"clearoute_{sanitize_filename(os.path.splitext(img_name)[0])}.png",
+            mime="image/png",
+        )
+        if filtered:
             st.dataframe(
                 pd.DataFrame(
                     [
                         {
                             "Class": d["label"],
-                            "Confidence": round(d["confidence"], 3),
-                            "Bounding Box (x1, y1, x2, y2)": str(d["bbox"]),
+                            "Confidence": float(d["confidence"]),
+                            "Box": ", ".join(f"{v:.0f}" for v in d["bbox"]),
                         }
-                        for d in det["detections"]
+                        for d in filtered
                     ]
                 ),
                 width="stretch",
                 hide_index=True,
+                column_config={
+                    "Confidence": st.column_config.ProgressColumn(
+                        "Confidence", min_value=0.0, max_value=1.0, format="%.2f"
+                    )
+                },
             )
-        else:
-            st.markdown(
-                "<div class='cr-badge-good'>No defects detected — Good Road Condition</div>",
-                unsafe_allow_html=True,
-            )
+    else:
+        st.info("Upload a road image or tap a **Demo Sample** pill above to begin.")
 
-        st.download_button(
-            "Download Annotated Image (PNG)",
-            data=pil_to_png_bytes(det["annotated_image"]),
-            file_name=f"detected_{sanitize_filename(os.path.splitext(img_name)[0])}.png",
-            mime="image/png",
-        )
-
-with tab_vid:
+else:
     demo_path = get_demo_video_path()
     demo_preview = get_demo_preview_video_path()
-
-    uploaded_vid = st.file_uploader(
-        "Upload a road video",
-        type=["mp4", "avi", "mov", "mkv", "webm"],
-        key="standalone_vid_upload",
-    )
-
-    if demo_path and st.button("Load Built-in Demo Video"):
-        with open(demo_path, "rb") as f:
-            st.session_state["standalone_demo_bytes"] = f.read()
-        st.session_state["standalone_demo_name"] = os.path.basename(demo_path)
-        st.session_state["standalone_demo_preview"] = demo_preview
+    c_u, c_d = st.columns([2.1, 1.1])
+    with c_u:
+        uploaded_vid = st.file_uploader(
+            "Upload road video",
+            type=["mp4", "avi", "mov", "mkv", "webm"],
+            key="standalone_vid_upload",
+        )
+    with c_d:
+        if demo_path and st.button("🎬 Load Demo Video", width="stretch"):
+            with open(demo_path, "rb") as f:
+                st.session_state["standalone_demo_bytes"] = f.read()
+            st.session_state["standalone_demo_name"] = os.path.basename(demo_path)
+            st.session_state["standalone_demo_preview"] = demo_preview
 
     video_bytes = None
     video_name = None
@@ -237,90 +310,74 @@ with tab_vid:
         video_name = st.session_state.get("standalone_demo_name", "demo.mp4")
 
     if video_bytes:
-        st.caption(f"Loaded video: **{video_name}** ({len(video_bytes) / 1024:.0f} KB)")
+        st.caption(f"Loaded: **{video_name}** ({len(video_bytes) / 1024:.0f} KB)")
         st.video(
             st.session_state.get("standalone_demo_preview", video_bytes)
             if "standalone_demo_bytes" in st.session_state
             else video_bytes
         )
-
-        if st.button("Start Video Analysis", type="primary"):
+        if st.button("▶ Start Video Analysis", type="primary"):
             suffix = os.path.splitext(video_name)[1] or ".mp4"
             fd, tmp_path = tempfile.mkstemp(suffix=suffix)
             with os.fdopen(fd, "wb") as f:
                 f.write(video_bytes)
-
             cap = cv2.VideoCapture(tmp_path)
             writer = BrowserVideoWriter(fps=5.0)
             out_path = None
             try:
                 if not cap.isOpened():
-                    st.error("OpenCV could not open this video file. Try MP4 or WebM.")
+                    st.error("OpenCV could not open this video file.")
                 else:
                     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 0
-                    progress = st.progress(0, text="Starting analysis...")
-                    c_feed, c_kpi = st.columns([2.2, 1])
-                    feed_slot = c_feed.empty()
-                    kpi_status = c_kpi.empty()
-                    kpi_curr = c_kpi.empty()
-                    kpi_unique = c_kpi.empty()
-
-                    idx = 0
-                    analyzed = 0
-                    prev_cnt = 0
-                    unique_total = 0
-                    t_start = time.perf_counter()
-
+                    prog = st.progress(0.0, text="Starting...")
+                    cf, ck = st.columns([2.2, 1])
+                    feed = cf.empty()
+                    kpi_s = ck.empty()
+                    kpi_c = ck.empty()
+                    kpi_u = ck.empty()
+                    idx, analyzed, prev_cnt, unique_tot = 0, 0, 0, 0
+                    t0 = time.perf_counter()
                     while cap.isOpened():
-                        ret, frame = cap.read()
+                        ret, frm = cap.read()
                         if not ret:
                             break
                         idx += 1
-                        if idx % frame_stride != 0 and idx != 1:
+                        if idx != 1 and idx % frame_stride != 0:
                             continue
-
-                        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                        det = run_detection(model, Image.fromarray(rgb), conf=confidence, max_width=960)
+                        rgb = cv2.cvtColor(frm, cv2.COLOR_BGR2RGB)
+                        det = run_detection(
+                            model,
+                            Image.fromarray(rgb),
+                            conf=confidence,
+                            max_width=960,
+                            show_labels=show_labels,
+                            show_conf=show_conf,
+                        )
                         writer.write_rgb(det["annotated_rgb"])
                         analyzed += 1
-
                         curr = det["potholes_found"]
                         if curr > prev_cnt:
-                            unique_total += curr - prev_cnt
+                            unique_tot += curr - prev_cnt
                         prev_cnt = curr
-
-                        feed_slot.image(
-                            det["annotated_image"],
-                            caption=f"Frame #{idx} · {curr} defect(s) · {det['inference_ms']:.0f} ms",
-                            width="stretch",
-                        )
+                        feed.image(det["annotated_image"], caption=f"Frame #{idx} · Health {det['health_score']}/100", width="stretch")
                         if curr > 0:
-                            kpi_status.error(f"Bad Road — {curr} defect(s)")
+                            kpi_s.error(f"Bad Road · {curr} defect(s)")
                         else:
-                            kpi_status.success("Clear Road")
-                        kpi_curr.metric("Current Defects", curr)
-                        kpi_unique.metric("Est. Unique Defects", unique_total)
-
+                            kpi_s.success("Clear Road")
+                        kpi_c.metric("Current Defects", curr)
+                        kpi_u.metric("Est. Unique", unique_tot)
                         if total_frames > 0:
-                            pct = min(1.0, idx / total_frames)
-                            elapsed = time.perf_counter() - t_start
-                            progress.progress(
-                                pct,
-                                text=f"Frame {idx}/{total_frames} · {analyzed} analyzed · {elapsed:.1f}s",
-                            )
-
+                            prog.progress(min(1.0, idx / total_frames), text=f"Frame {idx}/{total_frames} · {time.perf_counter() - t0:.1f}s")
                     out_path, out_ext = writer.close()
-                    progress.progress(1.0, text=f"Complete — {analyzed} frames analyzed")
-                    st.success(f"Analysis finished! Estimated unique defects: {unique_total}")
+                    prog.progress(1.0, text=f"Complete — {analyzed} frame(s)")
                     if out_path and os.path.isfile(out_path):
                         with open(out_path, "rb") as vf:
-                            out_bytes = vf.read()
-                        st.markdown("#### Annotated Video Output")
-                        st.video(out_bytes)
+                            out_b = vf.read()
+                        st.video(out_b)
                         st.download_button(
                             f"Download Annotated Video ({out_ext.lstrip('.').upper()})",
-                            data=out_bytes,
-                            file_name=f"annotated_{sanitize_filename(os.path.splitext(video_name)[0])}{out_ext}",
+                            data=out_b,
+                            file_name=f"clearoute_{sanitize_filename(os.path.splitext(video_name)[0])}{out_ext}",
                             mime="video/webm" if out_ext == ".webm" else "video/mp4",
                         )
             finally:
@@ -333,5 +390,5 @@ with tab_vid:
                             os.unlink(p)
                         except OSError:
                             pass
-    elif not demo_path:
-        st.info("Upload a road video above to start frame-by-frame defect detection.")
+    else:
+        st.info("Upload a video or click **Load Demo Video** to test video detection.")

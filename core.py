@@ -11,6 +11,7 @@ import os
 import re
 import sqlite3
 import tempfile
+import zipfile
 from collections import Counter
 from contextlib import closing
 
@@ -263,13 +264,206 @@ def delete_history(source=None, db_path=None):
 
 
 # ---------------------------------------------------------------------------
+# Color palette & Road Health scoring
+# ---------------------------------------------------------------------------
+CLASS_COLORS_HEX = {
+    "pothole": "#ef4444",
+    "drain hole": "#f59e0b",
+    "sewer cover": "#0ea5e9",
+}
+DEFAULT_CLASS_COLOR_HEX = "#22c55e"
+
+CLASS_SEVERITY_WEIGHT = {
+    "pothole": 18.0,
+    "drain hole": 9.0,
+    "sewer cover": 5.0,
+}
+
+
+def get_class_color_rgb(label):
+    hex_color = CLASS_COLORS_HEX.get(str(label).strip().lower(), DEFAULT_CLASS_COLOR_HEX)
+    hex_color = hex_color.lstrip("#")
+    return tuple(int(hex_color[i : i + 2], 16) for i in (0, 2, 4))
+
+
+def get_class_color_hex(label):
+    return CLASS_COLORS_HEX.get(str(label).strip().lower(), DEFAULT_CLASS_COLOR_HEX)
+
+
+def compute_road_health(detections, image_width=0, image_height=0):
+    """Compute a deterministic Road Health Score (0-100) and severity grade."""
+    if not detections:
+        return {
+            "health_score": 100,
+            "grade": "A",
+            "severity": "Good",
+            "color": "#22c55e",
+            "bbox_area_pct": 0.0,
+        }
+
+    img_area = float(image_width * image_height) if (image_width > 0 and image_height > 0) else 0.0
+    penalty = 0.0
+    total_box_area = 0.0
+
+    for d in detections:
+        label = str(d.get("label", "")).strip().lower()
+        weight = CLASS_SEVERITY_WEIGHT.get(label, 12.0)
+        conf = float(d.get("confidence", 0.5))
+        penalty += weight * (0.65 + 0.35 * min(1.0, max(0.0, conf)))
+
+        bbox = d.get("bbox")
+        if img_area > 0 and isinstance(bbox, (list, tuple)) and len(bbox) == 4:
+            bw = max(0.0, float(bbox[2]) - float(bbox[0]))
+            bh = max(0.0, float(bbox[3]) - float(bbox[1]))
+            box_area = bw * bh
+            total_box_area += box_area
+            # Larger defects on road add extra severity penalty
+            ratio = box_area / img_area
+            if label == "pothole":
+                penalty += min(28.0, ratio * 160.0)
+            else:
+                penalty += min(10.0, ratio * 60.0)
+
+    area_pct = round(min(100.0, (total_box_area / img_area) * 100.0), 1) if img_area > 0 else 0.0
+    score = int(round(max(0.0, min(100.0, 100.0 - penalty))))
+
+    if score >= 85:
+        grade, severity, color = "A", "Good", "#22c55e"
+    elif score >= 65:
+        grade, severity, color = "B", "Fair", "#eab308"
+    elif score >= 40:
+        grade, severity, color = "C", "Poor", "#f97316"
+    else:
+        grade, severity, color = "D", "Critical", "#ef4444"
+
+    return {
+        "health_score": score,
+        "grade": grade,
+        "severity": severity,
+        "color": color,
+        "bbox_area_pct": area_pct,
+    }
+
+
+def draw_annotations(
+    pil_image,
+    detections,
+    enabled_classes=None,
+    min_conf=0.0,
+    show_labels=True,
+    show_conf=True,
+    fill_alpha=0.16,
+    thickness=None,
+):
+    """Render crisp, color-coded bounding boxes and label tags onto an RGB PIL image.
+
+    Returns (annotated_pil, annotated_rgb, filtered_detections).
+    """
+    base_rgb = np.array(pil_image.convert("RGB"))
+    h, w = base_rgb.shape[:2]
+    if thickness is None:
+        thickness = max(2, int(round(min(w, h) / 260.0)))
+
+    allowed = (
+        {str(c).strip().lower() for c in enabled_classes}
+        if enabled_classes is not None
+        else None
+    )
+
+    filtered = []
+    for d in detections or []:
+        label = str(d.get("label", "defect"))
+        conf = float(d.get("confidence", 0.0))
+        if conf < float(min_conf):
+            continue
+        if allowed is not None and label.strip().lower() not in allowed:
+            continue
+        filtered.append(d)
+
+    if not filtered:
+        return Image.fromarray(base_rgb), base_rgb, filtered
+
+    overlay = base_rgb.copy()
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    font_scale = max(0.45, min(0.85, w / 1250.0))
+    font_thick = 1 if font_scale < 0.6 else 2
+
+    # First pass: soft translucent fill
+    for d in filtered:
+        bbox = d.get("bbox")
+        if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+            continue
+        x1, y1, x2, y2 = [int(round(v)) for v in bbox]
+        x1, y1 = max(0, x1), max(0, y1)
+        x2, y2 = min(w - 1, x2), min(h - 1, y2)
+        if x2 <= x1 or y2 <= y1:
+            continue
+        color = get_class_color_rgb(d.get("label", ""))
+        cv2.rectangle(overlay, (x1, y1), (x2, y2), color, -1)
+
+    canvas = cv2.addWeighted(overlay, float(fill_alpha), base_rgb, 1.0 - float(fill_alpha), 0)
+
+    # Second pass: sharp borders & readable label pills
+    for d in filtered:
+        bbox = d.get("bbox")
+        if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+            continue
+        x1, y1, x2, y2 = [int(round(v)) for v in bbox]
+        x1, y1 = max(0, x1), max(0, y1)
+        x2, y2 = min(w - 1, x2), min(h - 1, y2)
+        if x2 <= x1 or y2 <= y1:
+            continue
+        label = str(d.get("label", "defect"))
+        conf = float(d.get("confidence", 0.0))
+        color = get_class_color_rgb(label)
+
+        cv2.rectangle(canvas, (x1, y1), (x2, y2), color, thickness, lineType=cv2.LINE_AA)
+
+        # Corner accent ticks for sleek surveillance look
+        corner_len = max(8, min(22, int(min(x2 - x1, y2 - y1) * 0.22)))
+        c_thick = thickness + 1
+        for (cx, cy, dx, dy) in (
+            (x1, y1, corner_len, corner_len),
+            (x2, y1, -corner_len, corner_len),
+            (x1, y2, corner_len, -corner_len),
+            (x2, y2, -corner_len, -corner_len),
+        ):
+            cv2.line(canvas, (cx, cy), (cx + dx, cy), color, c_thick, lineType=cv2.LINE_AA)
+            cv2.line(canvas, (cx, cy), (cx, cy + dy), color, c_thick, lineType=cv2.LINE_AA)
+
+        if show_labels:
+            tag = f"{label} {conf * 100:.0f}%" if show_conf else label
+            (tw, th), baseline = cv2.getTextSize(tag, font, font_scale, font_thick)
+            pad_x, pad_y = 6, 4
+            tag_h = th + baseline + pad_y * 2
+            tag_w = tw + pad_x * 2
+            ty1 = y1 - tag_h - 2
+            if ty1 < 0:
+                ty1 = min(h - tag_h - 1, y1 + 4)
+            tx1 = max(0, min(w - tag_w - 1, x1))
+            cv2.rectangle(canvas, (tx1, ty1), (tx1 + tag_w, ty1 + tag_h), color, -1)
+            cv2.putText(
+                canvas,
+                tag,
+                (tx1 + pad_x, ty1 + th + pad_y),
+                font,
+                font_scale,
+                (255, 255, 255),
+                font_thick,
+                cv2.LINE_AA,
+            )
+
+    return Image.fromarray(canvas), canvas, filtered
+
+
+# ---------------------------------------------------------------------------
 # Inference
 # ---------------------------------------------------------------------------
-def run_detection(model, pil_image, conf=0.25, max_width=1280):
+def run_detection(model, pil_image, conf=0.25, max_width=1280, show_labels=True, show_conf=True):
     """Run YOLO inference on a PIL RGB image and return structured results.
 
     Returns a dict with annotated RGB PIL image, counts, class breakdown,
-    average confidence, bounding boxes, and inference latency.
+    average confidence, bounding boxes, Road Health Score, and latency.
     """
     import time
 
@@ -284,11 +478,6 @@ def run_detection(model, pil_image, conf=0.25, max_width=1280):
     results = model(work_img, conf=conf, verbose=False)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     result = results[0]
-
-    # Ultralytics plot() returns BGR numpy array -> convert to RGB
-    annotated_bgr = result.plot(line_width=2, font_size=12)
-    annotated_rgb = cv2.cvtColor(annotated_bgr, cv2.COLOR_BGR2RGB)
-    annotated_pil = Image.fromarray(annotated_rgb)
 
     boxes = result.boxes
     detections = []
@@ -314,6 +503,13 @@ def run_detection(model, pil_image, conf=0.25, max_width=1280):
             )
 
     detections.sort(key=lambda d: d["confidence"], reverse=True)
+    annotated_pil, annotated_rgb, _ = draw_annotations(
+        work_img,
+        detections,
+        show_labels=show_labels,
+        show_conf=show_conf,
+    )
+    health = compute_road_health(detections, work_img.width, work_img.height)
     detection_count = len(detections)
     avg_conf = round(sum(confs) / len(confs), 3) if confs else 0.0
     quality = "Bad" if detection_count > 0 else "Good"
@@ -327,7 +523,40 @@ def run_detection(model, pil_image, conf=0.25, max_width=1280):
         "class_counts": dict(class_counts),
         "avg_confidence": avg_conf,
         "inference_ms": round(elapsed_ms, 1),
+        "image_width": work_img.width,
+        "image_height": work_img.height,
+        **health,
     }
+
+
+def build_results_zip(items):
+    """Package batch-annotated images and a CSV summary into an in-memory ZIP.
+
+    items: list of dicts with keys 'name', 'annotated_image', 'potholes_found',
+           'road_quality', 'health_score', 'severity', 'avg_confidence', 'class_counts'.
+    """
+    buf = io.BytesIO()
+    rows = []
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for item in items:
+            safe = sanitize_filename(os.path.splitext(item["name"])[0])
+            zf.writestr(f"annotated_{safe}.png", pil_to_png_bytes(item["annotated_image"]))
+            rows.append(
+                {
+                    "image": item["name"],
+                    "defects": item["potholes_found"],
+                    "condition": item["road_quality"],
+                    "health_score": item.get("health_score", 100),
+                    "severity": item.get("severity", "Good"),
+                    "avg_confidence": item.get("avg_confidence", 0.0),
+                    "classes": ", ".join(
+                        f"{k}:{v}" for k, v in (item.get("class_counts") or {}).items()
+                    ),
+                }
+            )
+        summary_df = pd.DataFrame(rows)
+        zf.writestr("batch_summary.csv", summary_df.to_csv(index=False).encode("utf-8"))
+    return buf.getvalue()
 
 
 # ---------------------------------------------------------------------------
@@ -381,14 +610,29 @@ def generate_pdf(dataframe, source_name):
     defect_rate = (bad_frames / total_frames * 100.0) if total_frames else 0.0
     max_defects = int(ordered["potholes"].max()) if total_frames else 0
     class_totals = aggregate_class_counts(ordered)
+    avg_health_scores = [
+        compute_road_health(d if isinstance(d, list) else [])["health_score"]
+        for d in ordered.get("detections", [[] for _ in range(total_frames)])
+    ]
+    avg_health = int(round(sum(avg_health_scores) / len(avg_health_scores))) if avg_health_scores else 100
+    if avg_health >= 85:
+        avg_grade = "A (Good)"
+    elif avg_health >= 65:
+        avg_grade = "B (Fair)"
+    elif avg_health >= 40:
+        avg_grade = "C (Poor)"
+    else:
+        avg_grade = "D (Critical)"
 
     pdf = FPDF()
     pdf.set_auto_page_break(auto=True, margin=15)
     pdf.add_page()
 
     # Header bar
-    pdf.set_fill_color(15, 23, 42)
+    pdf.set_fill_color(11, 18, 32)
     pdf.rect(0, 0, 210, 32, "F")
+    pdf.set_fill_color(14, 165, 233)
+    pdf.rect(0, 32, 210, 2, "F")
     pdf.set_text_color(255, 255, 255)
     pdf.set_font("Arial", style="B", size=18)
     pdf.set_xy(10, 7)
@@ -405,7 +649,7 @@ def generate_pdf(dataframe, source_name):
         ln=True,
     )
 
-    pdf.ln(12)
+    pdf.ln(14)
     pdf.set_text_color(15, 23, 42)
 
     # KPI Summary grid
@@ -415,10 +659,10 @@ def generate_pdf(dataframe, source_name):
     pdf.set_fill_color(241, 245, 249)
 
     kpis = [
+        ("Road Health", f"{avg_health}/100  {avg_grade}"),
         ("Frames Analyzed", str(total_frames)),
-        ("Est. Unique Defects", str(unique_defects)),
-        ("Peak in Frame", str(max_defects)),
-        ("Defect Rate", f"{defect_rate:.1f}% ({bad_frames} bad / {good_frames} clear)"),
+        ("Est. Unique Defects", f"{unique_defects} (peak {max_defects})"),
+        ("Defect Rate", f"{defect_rate:.1f}% ({bad_frames} bad / {good_frames} ok)"),
     ]
     col_w = 47.5
     pdf.set_font("Arial", style="B", size=9)

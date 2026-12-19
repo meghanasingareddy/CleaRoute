@@ -138,6 +138,12 @@ async def analyze_road(
         "class_counts": det["class_counts"],
         "avg_confidence": det["avg_confidence"],
         "inference_ms": det["inference_ms"],
+        "health_score": det["health_score"],
+        "grade": det["grade"],
+        "severity": det["severity"],
+        "bbox_area_pct": det["bbox_area_pct"],
+        "image_width": det["image_width"],
+        "image_height": det["image_height"],
     }
 
 
