@@ -36,55 +36,42 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-st.markdown(
-    """
-    <style>
-      @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-      html, body, [class*="css"] {
-        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      }
-      .block-container { padding-top: 1.15rem; max-width: 1320px; }
-      .cr-topbar {
-        display: flex; justify-content: space-between; align-items: center;
-        flex-wrap: wrap; gap: 0.75rem; padding: 1rem 1.3rem; margin-bottom: 1rem;
-        border-radius: 16px;
-        background: linear-gradient(125deg, #0b1220 0%, #131c31 60%, #0c2f4a 100%);
-        border: 1px solid rgba(148, 163, 184, 0.16);
-      }
-      .cr-title { font-size: 1.35rem; font-weight: 800; color: #f8fafc; }
-      .cr-sub { font-size: 0.82rem; color: #94a3b8; }
-      .cr-badge {
-        display: inline-flex; align-items: center; gap: 0.35rem;
-        padding: 0.28rem 0.68rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600;
-        background: rgba(15, 23, 42, 0.65); border: 1px solid rgba(148, 163, 184, 0.2);
-        color: #e2e8f0; margin-left: 0.35rem;
-      }
-      .cr-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
-      .cr-health {
-        border-radius: 14px; padding: 0.9rem 1.1rem;
-        background: rgba(17, 24, 39, 0.65); border: 1px solid rgba(148, 163, 184, 0.18);
-      }
-      .cr-health-track {
-        width: 100%; height: 8px; border-radius: 999px;
-        background: rgba(148, 163, 184, 0.18); overflow: hidden; margin-top: 0.45rem;
-      }
-      .cr-health-fill { height: 100%; border-radius: 999px; }
-      .cr-chip {
-        display: inline-flex; align-items: center; gap: 0.35rem;
-        padding: 0.24rem 0.62rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600;
-        background: rgba(15, 23, 42, 0.65); border: 1px solid rgba(148, 163, 184, 0.2);
-        color: #f1f5f9; margin-right: 0.4rem; margin-bottom: 0.35rem;
-      }
-      div[data-testid="stMetric"] {
-        background: rgba(17, 24, 39, 0.55); border: 1px solid rgba(148, 163, 184, 0.14);
-        border-radius: 12px; padding: 0.7rem 0.9rem;
-      }
-      div[data-testid="stImage"] img {
-        border-radius: 12px; border: 1px solid rgba(148, 163, 184, 0.15);
-      }
-    </style>
-    """,
-    unsafe_allow_html=True,
+st.html(
+    """<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+html, body, [class*="css"] {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+.block-container,
+[data-testid="stMainBlockContainer"] {
+  padding-top: 3.75rem !important;
+  padding-bottom: 2.5rem !important;
+  max-width: 1320px !important;
+}
+.cr-health {
+  border-radius: 14px; padding: 0.9rem 1.1rem;
+  background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(148, 163, 184, 0.24);
+}
+.cr-health-track {
+  width: 100%; height: 8px; border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22); overflow: hidden; margin-top: 0.45rem;
+}
+.cr-health-fill { height: 100%; border-radius: 999px; }
+.cr-chip {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  padding: 0.24rem 0.62rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600;
+  background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(148, 163, 184, 0.26);
+  color: #f8fafc !important; margin-right: 0.4rem; margin-bottom: 0.35rem;
+}
+.cr-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+div[data-testid="stMetric"] {
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px; padding: 0.7rem 0.9rem;
+}
+div[data-testid="stImage"] img {
+  border-radius: 12px; border: 1px solid rgba(148, 163, 184, 0.2);
+}
+</style>"""
 )
 
 
@@ -103,22 +90,22 @@ except Exception as exc:
     )
     st.stop()
 
-st.markdown(
-    f"""
-    <div class="cr-topbar">
-      <div>
-        <div class="cr-title">🚧 CleaRoute Standalone</div>
-        <div class="cr-sub">Direct local YOLOv8 road defect detection · No backend needed</div>
-      </div>
-      <div>
-        <span class="cr-badge"><span class="cr-dot" style="background:#ef4444;"></span>Pothole</span>
-        <span class="cr-badge"><span class="cr-dot" style="background:#f59e0b;"></span>Drain Hole</span>
-        <span class="cr-badge"><span class="cr-dot" style="background:#0ea5e9;"></span>Sewer Cover</span>
-        <span class="cr-badge"><span class="cr-dot" style="background:#22c55e;"></span>{model_info['model_name']}</span>
-      </div>
+st.html(
+    f"""<div style="display:flex;flex-direction:row;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.9rem;padding:1.2rem 1.55rem;margin-bottom:1.1rem;border-radius:16px;background:linear-gradient(125deg,#0f172a 0%,#1e293b 58%,#075985 100%);border:1px solid rgba(56,189,248,0.38);box-shadow:0 10px 28px rgba(2,6,23,0.28);font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
+  <div style="display:flex;flex-direction:row;align-items:center;gap:0.9rem;">
+    <div style="width:48px;height:48px;min-width:48px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:rgba(14,165,233,0.22);border:1px solid rgba(56,189,248,0.48);font-size:1.55rem;line-height:1;">🚧</div>
+    <div>
+      <div style="font-size:1.6rem;font-weight:800;letter-spacing:-0.025em;color:#ffffff;line-height:1.15;margin:0;">CleaRoute Standalone</div>
+      <div style="font-size:0.9rem;font-weight:500;color:#e2e8f0;margin-top:0.2rem;line-height:1.3;">Direct local YOLOv8 road defect detection · No backend needed</div>
     </div>
-    """,
-    unsafe_allow_html=True,
+  </div>
+  <div style="display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:0.45rem;">
+    <span style="display:inline-flex;align-items:center;gap:0.38rem;padding:0.32rem 0.72rem;border-radius:999px;font-size:0.78rem;font-weight:600;background:rgba(15,23,42,0.8);border:1px solid rgba(148,163,184,0.32);color:#f8fafc;"><span style="width:8px;height:8px;border-radius:50%;background:#ef4444;display:inline-block;"></span>Pothole</span>
+    <span style="display:inline-flex;align-items:center;gap:0.38rem;padding:0.32rem 0.72rem;border-radius:999px;font-size:0.78rem;font-weight:600;background:rgba(15,23,42,0.8);border:1px solid rgba(148,163,184,0.32);color:#f8fafc;"><span style="width:8px;height:8px;border-radius:50%;background:#f59e0b;display:inline-block;"></span>Drain Hole</span>
+    <span style="display:inline-flex;align-items:center;gap:0.38rem;padding:0.32rem 0.72rem;border-radius:999px;font-size:0.78rem;font-weight:600;background:rgba(15,23,42,0.8);border:1px solid rgba(148,163,184,0.32);color:#f8fafc;"><span style="width:8px;height:8px;border-radius:50%;background:#0ea5e9;display:inline-block;"></span>Sewer Cover</span>
+    <span style="display:inline-flex;align-items:center;gap:0.38rem;padding:0.32rem 0.72rem;border-radius:999px;font-size:0.78rem;font-weight:600;background:rgba(15,23,42,0.8);border:1px solid rgba(148,163,184,0.32);color:#f8fafc;"><span style="width:8px;height:8px;border-radius:50%;background:#22c55e;display:inline-block;"></span>{model_info['model_name']}</span>
+  </div>
+</div>"""
 )
 
 with st.sidebar:

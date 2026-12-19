@@ -63,251 +63,204 @@ CLEAR_URL = f"{API_BASE}/clear_history"
 HEALTH_URL = f"{API_BASE}/health"
 
 # --- CLEAN DESIGN SYSTEM CSS ---
-st.markdown(
-    """
-    <style>
-      @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+st.html(
+    """<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
-      html, body, [class*="css"] {
-        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      }
+html, body, [class*="css"] {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
 
-      .block-container {
-        padding-top: 1.15rem;
-        padding-bottom: 2.5rem;
-        max-width: 1360px;
-      }
+.block-container,
+[data-testid="stMainBlockContainer"] {
+  padding-top: 3.75rem !important;
+  padding-bottom: 2.5rem !important;
+  max-width: 1360px !important;
+}
 
-      /* Sleek compact header */
-      .cr-topbar {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 0.75rem;
-        padding: 1rem 1.35rem;
-        margin-bottom: 1rem;
-        border-radius: 16px;
-        background: linear-gradient(125deg, #0b1220 0%, #131c31 60%, #0c2f4a 100%);
-        border: 1px solid rgba(148, 163, 184, 0.16);
-        box-shadow: 0 8px 24px rgba(2, 6, 23, 0.25);
-      }
-      .cr-brand {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-      }
-      .cr-logo {
-        width: 40px;
-        height: 40px;
-        border-radius: 11px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: rgba(14, 165, 233, 0.16);
-        border: 1px solid rgba(56, 189, 248, 0.35);
-        font-size: 1.25rem;
-      }
-      .cr-title {
-        font-size: 1.35rem;
-        font-weight: 800;
-        letter-spacing: -0.025em;
-        color: #f8fafc;
-        line-height: 1.15;
-      }
-      .cr-subtitle {
-        font-size: 0.82rem;
-        color: #94a3b8;
-        margin-top: 0.12rem;
-      }
-      .cr-top-right {
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 0.45rem;
-      }
-      .cr-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.35rem;
-        padding: 0.28rem 0.68rem;
-        border-radius: 999px;
-        font-size: 0.75rem;
-        font-weight: 600;
-        background: rgba(15, 23, 42, 0.65);
-        border: 1px solid rgba(148, 163, 184, 0.2);
-        color: #e2e8f0;
-      }
-      .cr-dot {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        display: inline-block;
-      }
+/* Sleek compact header */
+.cr-topbar {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  padding: 1.15rem 1.5rem;
+  margin-bottom: 1.1rem;
+  border-radius: 16px;
+  background: linear-gradient(125deg, #0f172a 0%, #1e293b 58%, #075985 100%) !important;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  box-shadow: 0 10px 28px rgba(2, 6, 23, 0.32);
+}
+.cr-brand {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.85rem;
+}
+.cr-logo {
+  width: 46px;
+  height: 46px;
+  min-width: 46px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(14, 165, 233, 0.22);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  font-size: 1.45rem;
+  line-height: 1;
+}
+.cr-title {
+  font-size: 1.55rem !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.025em;
+  color: #ffffff !important;
+  line-height: 1.15;
+  margin: 0 !important;
+}
+.cr-subtitle {
+  font-size: 0.88rem !important;
+  font-weight: 500;
+  color: #e2e8f0 !important;
+  margin-top: 0.2rem !important;
+  line-height: 1.3;
+}
+.cr-top-right {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.cr-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.32rem 0.72rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: rgba(15, 23, 42, 0.78) !important;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  color: #f8fafc !important;
+}
+.cr-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
 
-      /* Surface cards */
-      .cr-card {
-        background: rgba(17, 24, 39, 0.58);
-        border: 1px solid rgba(148, 163, 184, 0.15);
-        border-radius: 14px;
-        padding: 1rem 1.15rem;
-        margin-bottom: 0.75rem;
-        transition: border-color 0.2s ease, transform 0.2s ease;
-      }
-      .cr-card:hover {
-        border-color: rgba(56, 189, 248, 0.35);
-      }
-      .cr-card-title {
-        font-size: 0.78rem;
-        font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
-        color: #94a3b8;
-        margin-bottom: 0.25rem;
-      }
-      .cr-card-val {
-        font-size: 1.55rem;
-        font-weight: 800;
-        color: #f8fafc;
-        line-height: 1.15;
-      }
-      .cr-card-sub {
-        font-size: 0.78rem;
-        color: #94a3b8;
-        margin-top: 0.2rem;
-      }
-
-      /* Road Health Gauge Card */
-      .cr-health {
-        border-radius: 14px;
-        padding: 0.9rem 1.1rem;
-        background: rgba(17, 24, 39, 0.65);
-        border: 1px solid rgba(148, 163, 184, 0.18);
-        margin-bottom: 0.75rem;
-      }
-      .cr-health-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: baseline;
-        margin-bottom: 0.45rem;
-      }
-      .cr-health-score {
-        font-size: 1.75rem;
-        font-weight: 800;
-        letter-spacing: -0.02em;
-      }
-      .cr-health-track {
-        width: 100%;
-        height: 8px;
-        border-radius: 999px;
-        background: rgba(148, 163, 184, 0.18);
-        overflow: hidden;
-      }
-      .cr-health-fill {
-        height: 100%;
-        border-radius: 999px;
-        transition: width 0.35s ease;
-      }
-
-      /* Color-coded chips */
-      .cr-chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.42rem;
-        margin: 0.35rem 0 0.6rem 0;
-      }
-      .cr-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.38rem;
-        padding: 0.24rem 0.65rem;
-        border-radius: 999px;
-        font-size: 0.78rem;
-        font-weight: 600;
-        background: rgba(15, 23, 42, 0.65);
-        border: 1px solid rgba(148, 163, 184, 0.2);
-        color: #f1f5f9;
-      }
-
-      /* Status banners */
-      .cr-banner {
-        border-radius: 12px;
-        padding: 0.65rem 0.95rem;
-        font-weight: 600;
-        font-size: 0.9rem;
-        margin: 0.4rem 0 0.75rem 0;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 0.5rem;
-      }
-
-      /* Subtle helper panel */
-      .cr-soft-box {
-        background: rgba(14, 165, 233, 0.08);
-        border: 1px solid rgba(56, 189, 248, 0.24);
-        border-radius: 12px;
-        padding: 0.75rem 0.95rem;
-        font-size: 0.85rem;
-        color: #cbd5e1;
-        margin-bottom: 0.65rem;
-      }
-
-      /* Neat metric cards */
-      div[data-testid="stMetric"] {
-        background: rgba(17, 24, 39, 0.55);
-        border: 1px solid rgba(148, 163, 184, 0.14);
-        border-radius: 12px;
-        padding: 0.7rem 0.9rem;
-      }
-      div[data-testid="stMetricLabel"] {
-        font-size: 0.78rem;
-        color: #94a3b8;
-      }
-      div[data-testid="stMetricValue"] {
-        font-size: 1.45rem;
-        font-weight: 700;
-      }
-
-      /* Tighter image captions */
-      div[data-testid="stImage"] img {
-        border-radius: 12px;
-        border: 1px solid rgba(148, 163, 184, 0.15);
-      }
-
-      /* Cleaner sidebar dividers */
-      section[data-testid="stSidebar"] hr {
-        margin: 0.85rem 0;
-        opacity: 0.25;
-      }
-      section[data-testid="stSidebar"] .block-container {
-        padding-top: 1.2rem;
-      }
-
-      /* Guide cards */
-      .cr-guide-card {
-        background: rgba(17, 24, 39, 0.52);
-        border: 1px solid rgba(148, 163, 184, 0.15);
-        border-radius: 14px;
-        padding: 1rem 1.15rem;
-        height: 100%;
-        margin-bottom: 0.75rem;
-      }
-      .cr-guide-card h4 {
-        margin: 0 0 0.4rem 0;
-        font-size: 0.95rem;
-        color: #f8fafc;
-      }
-      .cr-guide-card p {
-        margin: 0;
-        font-size: 0.84rem;
-        line-height: 1.5;
-        color: #cbd5e1;
-      }
-    </style>
-    """,
-    unsafe_allow_html=True,
+/* Surface cards */
+.cr-card {
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 14px;
+  padding: 1rem 1.15rem;
+  margin-bottom: 0.75rem;
+  color: #f1f5f9 !important;
+}
+.cr-guide-card {
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 14px;
+  padding: 1rem 1.15rem;
+  height: 100%;
+  margin-bottom: 0.75rem;
+  color: #e2e8f0 !important;
+}
+.cr-guide-card h4 {
+  margin: 0 0 0.4rem 0;
+  font-size: 0.96rem;
+  color: #ffffff !important;
+}
+.cr-guide-card p {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: #cbd5e1 !important;
+}
+.cr-health {
+  border-radius: 14px;
+  padding: 0.9rem 1.1rem;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  margin-bottom: 0.75rem;
+}
+.cr-health-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 0.45rem;
+}
+.cr-health-score {
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.cr-health-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+.cr-health-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+.cr-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.42rem;
+  margin: 0.35rem 0 0.6rem 0;
+}
+.cr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.24rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  color: #f8fafc !important;
+}
+.cr-banner {
+  border-radius: 12px;
+  padding: 0.65rem 0.95rem;
+  font-weight: 600;
+  font-size: 0.9rem;
+  margin: 0.4rem 0 0.75rem 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.cr-soft-box {
+  background: rgba(14, 165, 233, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  border-radius: 12px;
+  padding: 0.72rem 0.95rem;
+  font-size: 0.85rem;
+  margin-bottom: 0.65rem;
+}
+div[data-testid="stMetric"] {
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+  padding: 0.7rem 0.9rem;
+}
+div[data-testid="stImage"] img {
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+</style>"""
 )
 
 
@@ -772,25 +725,22 @@ with st.sidebar:
 demo_vid_path = get_demo_video_path()
 demo_preview_path = get_demo_preview_video_path()
 
-st.markdown(
-    f"""
-    <div class="cr-topbar">
-      <div class="cr-brand">
-        <div class="cr-logo">🚧</div>
-        <div>
-          <div class="cr-title">CleaRoute Pro</div>
-          <div class="cr-subtitle">Interactive AI Road Defect Intelligence</div>
-        </div>
-      </div>
-      <div class="cr-top-right">
-        <span class="cr-badge"><span class="cr-dot" style="background:#ef4444;"></span>Pothole</span>
-        <span class="cr-badge"><span class="cr-dot" style="background:#f59e0b;"></span>Drain Hole</span>
-        <span class="cr-badge"><span class="cr-dot" style="background:#0ea5e9;"></span>Sewer Cover</span>
-        <span class="cr-badge"><span class="cr-dot" style="background:{dot_color};"></span>{active_status_label} · {active_info['model_name']}</span>
-      </div>
+st.html(
+    f"""<div style="display:flex;flex-direction:row;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.9rem;padding:1.2rem 1.55rem;margin-bottom:1.1rem;border-radius:16px;background:linear-gradient(125deg,#0f172a 0%,#1e293b 58%,#075985 100%);border:1px solid rgba(56,189,248,0.38);box-shadow:0 10px 28px rgba(2,6,23,0.28);font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
+  <div style="display:flex;flex-direction:row;align-items:center;gap:0.9rem;">
+    <div style="width:48px;height:48px;min-width:48px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:rgba(14,165,233,0.22);border:1px solid rgba(56,189,248,0.48);font-size:1.55rem;line-height:1;">🚧</div>
+    <div>
+      <div style="font-size:1.6rem;font-weight:800;letter-spacing:-0.025em;color:#ffffff;line-height:1.15;margin:0;">CleaRoute Pro</div>
+      <div style="font-size:0.9rem;font-weight:500;color:#e2e8f0;margin-top:0.2rem;line-height:1.3;">Interactive AI Road Defect Intelligence</div>
     </div>
-    """,
-    unsafe_allow_html=True,
+  </div>
+  <div style="display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:0.45rem;">
+    <span style="display:inline-flex;align-items:center;gap:0.38rem;padding:0.32rem 0.72rem;border-radius:999px;font-size:0.78rem;font-weight:600;background:rgba(15,23,42,0.8);border:1px solid rgba(148,163,184,0.32);color:#f8fafc;"><span style="width:8px;height:8px;border-radius:50%;background:#ef4444;display:inline-block;"></span>Pothole</span>
+    <span style="display:inline-flex;align-items:center;gap:0.38rem;padding:0.32rem 0.72rem;border-radius:999px;font-size:0.78rem;font-weight:600;background:rgba(15,23,42,0.8);border:1px solid rgba(148,163,184,0.32);color:#f8fafc;"><span style="width:8px;height:8px;border-radius:50%;background:#f59e0b;display:inline-block;"></span>Drain Hole</span>
+    <span style="display:inline-flex;align-items:center;gap:0.38rem;padding:0.32rem 0.72rem;border-radius:999px;font-size:0.78rem;font-weight:600;background:rgba(15,23,42,0.8);border:1px solid rgba(148,163,184,0.32);color:#f8fafc;"><span style="width:8px;height:8px;border-radius:50%;background:#0ea5e9;display:inline-block;"></span>Sewer Cover</span>
+    <span style="display:inline-flex;align-items:center;gap:0.38rem;padding:0.32rem 0.72rem;border-radius:999px;font-size:0.78rem;font-weight:600;background:rgba(15,23,42,0.8);border:1px solid rgba(148,163,184,0.32);color:#f8fafc;"><span style="width:8px;height:8px;border-radius:50%;background:{dot_color};display:inline-block;"></span>{active_status_label} · {active_info['model_name']}</span>
+  </div>
+</div>"""
 )
 
 # --- CLEAN SEGMENTED NAVIGATION ---
