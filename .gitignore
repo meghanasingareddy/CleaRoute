@@ -13,3 +13,9 @@ output/*
 !output/.gitkeep
 
 .streamlit/
+
+# Local agent/editor state and Vercel CLI metadata
+.agents/
+.claude/
+.vercel/
+.env.local

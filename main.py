@@ -1,34 +1,51 @@
-"""CleaRoute FastAPI backend (ported from CleaRoute-Deploy).
+"""CleaRoute FastAPI backend.
 
 Run with:  uvicorn main:app --reload
-Endpoints: GET /, POST /analyze, GET /history, DELETE /clear_history
+Endpoints:
+  GET    /                 Health check, model status, DB count
+  POST   /analyze          Detect road defects in an uploaded image frame
+  GET    /history          List stored inspection history (?source=&order=asc|desc)
+  GET    /sources          Summary list of inspected sources
+  DELETE /clear_history    Delete all history or a single source (?source=)
 """
 import base64
-import datetime
 import io
 import os
-import sqlite3
-from contextlib import closing
+from typing import Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from PIL import Image
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from PIL import Image, UnidentifiedImageError
 
-from model_utils import BASE_DIR, load_model
+from core import (
+    DB_PATH,
+    delete_history,
+    fetch_history,
+    fetch_sources,
+    get_demo_video_path,
+    get_model_info,
+    init_db,
+    pil_to_jpeg_bytes,
+    run_detection,
+    save_record,
+)
+from model_utils import load_model
 
-try:
-    import cv2
-except ImportError:  # pragma: no cover - cv2 is in requirements.txt
-    cv2 = None
+app = FastAPI(
+    title="CleaRoute Pro API",
+    description="YOLOv8 road defect detection backend (Pothole, Drain Hole, Sewer Cover).",
+    version="2.0.0",
+)
 
-app = FastAPI()
-
-DB_PATH = os.environ.get(
-    "CLEAROUTE_DB_PATH", os.path.join(BASE_DIR, "clearoute_local.db")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 # --- LOAD MODEL ---
-# Prefers models/best.pt (custom pothole model), then best.pt,
-# then models/CleaRoute.pt; falls back to a downloaded yolov8n.pt.
 MODEL_PATH = None
 MODEL_ERROR = None
 try:
@@ -39,118 +56,108 @@ except Exception as exc:  # server still starts; /analyze returns 503
     MODEL_ERROR = str(exc)
     print(f"[WARN] Could not load any YOLO model: {exc}")
 
-
-# --- DATABASE SETUP ---
-def init_db():
-    with closing(sqlite3.connect(DB_PATH)) as conn:
-        conn.execute(
-            """CREATE TABLE IF NOT EXISTS traffic_data
-                 (id INTEGER PRIMARY KEY AUTOINCREMENT,
-                  timestamp TEXT,
-                  source TEXT,
-                  potholes INTEGER,
-                  quality TEXT)"""
-        )
-        conn.commit()
-
-
-init_db()
+init_db(DB_PATH)
 
 
 @app.get("/")
 def home():
+    info = get_model_info(model, MODEL_PATH)
+    sources = fetch_sources(DB_PATH)
+    total_records = sum(s["frames"] for s in sources)
     return {
         "status": "CleaRoute Local Server Online",
-        "model_path": MODEL_PATH,
         "model_loaded": model is not None,
         "model_error": MODEL_ERROR,
+        **info,
+        "total_records": total_records,
+        "total_sources": len(sources),
+        "demo_video_available": get_demo_video_path() is not None,
     }
 
 
+@app.get("/health")
+def health():
+    return home()
+
+
 @app.post("/analyze")
-async def analyze_road(file: UploadFile = File(...), source_name: str = Form(...)):
+async def analyze_road(
+    file: UploadFile = File(...),
+    source_name: str = Form("uploaded_image"),
+    conf: float = Form(0.25),
+    frame_index: int = Form(0),
+):
     if model is None:
         raise HTTPException(
             status_code=503,
-            detail=f"YOLO model not loaded: {MODEL_ERROR}. "
-                   "Place best.pt in models/ and restart the server.",
+            detail=(
+                f"YOLO model not loaded: {MODEL_ERROR}. "
+                "Place best.pt in models/ and restart the server."
+            ),
         )
 
-    # 1. Read Image
     image_data = await file.read()
-    image = Image.open(io.BytesIO(image_data)).convert("RGB")
+    if not image_data:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
-    # 2. Run AI (Confidence 0.25 is standard, adjust if needed)
-    results = model(image, conf=0.25)
-    result = results[0]
-
-    # 3. Draw Boxes (ultralytics plots in BGR)
-    annotated_frame = result.plot()
-    if cv2 is not None:
-        annotated_frame_rgb = cv2.cvtColor(annotated_frame, cv2.COLOR_BGR2RGB)
-    else:  # fallback without OpenCV: swap channels with numpy
-        annotated_frame_rgb = annotated_frame[:, :, ::-1]
-    pil_img = Image.fromarray(annotated_frame_rgb)
-
-    # 4. Convert to Base64
-    buff = io.BytesIO()
-    pil_img.save(buff, format="JPEG")
-    img_str = base64.b64encode(buff.getvalue()).decode("utf-8")
-
-    # 5. Get Stats
-    # Note: 'Pothole' is usually class 0 in custom datasets, but we count ALL detections here
-    boxes = result.boxes
-    detection_count = len(boxes) if boxes is not None else 0
-    quality_score = "Bad" if detection_count > 0 else "Good"
-
-    detections = []
-    if boxes is not None and detection_count:
-        names = result.names or {}
-        for cls_id, conf in zip(boxes.cls.tolist(), boxes.conf.tolist()):
-            detections.append(
-                {"label": names.get(int(cls_id), str(int(cls_id))),
-                 "confidence": round(float(conf), 3)}
-            )
-
-    # 6. Save to Database
     try:
-        with closing(sqlite3.connect(DB_PATH)) as conn:
-            current_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            conn.execute(
-                "INSERT INTO traffic_data (timestamp, source, potholes, quality) "
-                "VALUES (?, ?, ?, ?)",
-                (current_time, source_name, detection_count, quality_score),
-            )
-            conn.commit()
-    except Exception as e:
-        print(f"DB Error: {e}")
+        image = Image.open(io.BytesIO(image_data)).convert("RGB")
+    except (UnidentifiedImageError, OSError, ModuleNotFoundError, ImportError) as exc:
+        raise HTTPException(
+            status_code=400, detail=f"Invalid image file: {exc}"
+        ) from exc
+
+    det = run_detection(model, image, conf=conf)
+    img_str = base64.b64encode(pil_to_jpeg_bytes(det["annotated_image"])).decode(
+        "utf-8"
+    )
+
+    record_id = None
+    timestamp = None
+    try:
+        record_id, timestamp = save_record(
+            source_name=source_name.strip() or "uploaded_image",
+            detection_count=det["potholes_found"],
+            quality_score=det["road_quality"],
+            avg_conf=det["avg_confidence"],
+            detections=det["detections"],
+            frame_index=frame_index,
+            db_path=DB_PATH,
+        )
+    except Exception as exc:
+        print(f"[WARN] DB Error: {exc}")
 
     return {
-        "potholes_found": detection_count,
-        "road_quality": quality_score,
+        "record_id": record_id,
+        "timestamp": timestamp,
+        "frame_index": frame_index,
+        "potholes_found": det["potholes_found"],
+        "road_quality": det["road_quality"],
         "image_base64": img_str,
-        "detections": detections,
+        "detections": det["detections"],
+        "class_counts": det["class_counts"],
+        "avg_confidence": det["avg_confidence"],
+        "inference_ms": det["inference_ms"],
     }
 
 
 @app.get("/history")
-def get_history():
-    init_db()
-    with closing(sqlite3.connect(DB_PATH)) as conn:
-        rows = conn.execute(
-            "SELECT timestamp, source, potholes, quality FROM traffic_data "
-            "ORDER BY id DESC"
-        ).fetchall()
-    return [
-        {"time": row[0], "source": row[1], "potholes": row[2], "status": row[3]}
-        for row in rows
-    ]
+def get_history(
+    source: Optional[str] = Query(default=None),
+    order: str = Query(default="asc", pattern="^(asc|desc)$"),
+):
+    return fetch_history(source=source, order=order, db_path=DB_PATH)
+
+
+@app.get("/sources")
+def get_sources():
+    return fetch_sources(db_path=DB_PATH)
 
 
 @app.delete("/clear_history")
-def clear_history():
-    init_db()
-    with closing(sqlite3.connect(DB_PATH)) as conn:
-        conn.execute("DELETE FROM traffic_data")
-        conn.commit()
-    return {"message": "History Deleted"}
+def clear_history(source: Optional[str] = Query(default=None)):
+    deleted = delete_history(source=source, db_path=DB_PATH)
+    return {
+        "message": "History Deleted" if not source else f"Deleted history for '{source}'",
+        "deleted_rows": deleted,
+    }
